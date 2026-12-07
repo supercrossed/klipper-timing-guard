@@ -1766,6 +1766,34 @@ Marlin/RepRapFirmware compatible M486 G-Code macro.
 [exclude_object]
 ```
 
+### [timing_guard]
+
+Timing margin monitoring for every MCU link, warnings before a "Timer too
+close", a likely-cause analysis on shutdowns, and opt-in backpressure and
+adaptive step lead (see the [timing guard document](Timing_Guard.md)).
+
+```
+[timing_guard]
+#sample_interval: 0.1
+#history: 10
+#warn_margin: 0.060
+#critical_margin: 0.025
+#warn_interval: 60
+#stall_warn: 0.200
+#can_bytes_per_bit: 0.028
+#bytes_per_step: 0.04
+#capacity_warn: 0.7
+#backpressure: False
+#backpressure_min_velocity: 50
+#backpressure_factor: 0.7
+#backpressure_recover_time: 5
+#adaptive_lead: False
+#adaptive_lead_max: 0.950
+#adaptive_lead_step: 0.1
+#adaptive_lead_relax_time: 30
+#   See docs/Timing_Guard.md for the meaning of each option.
+```
+
 ## Resonance compensation
 
 ### [input_shaper]

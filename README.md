@@ -29,8 +29,10 @@ the log shows about the cause.
 4. **Adaptive lead time** (opt-in): send steps further ahead when a link is
    slow or jittery.
 
-Status: in development. The default branch is `timing-guard`; `master`
-mirrors upstream Klipper.
+Status: first version, being tested on real printers. Host software only
+(no MCU firmware changes). See [docs/Timing_Guard.md](docs/Timing_Guard.md)
+for setup, options and how to read the numbers. The default branch is
+`timing-guard`; `master` mirrors upstream Klipper.
 
 ---
 
