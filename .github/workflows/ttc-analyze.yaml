@@ -1,0 +1,52 @@
+# Analyze klippy.log files attached to "Timer too close" reports
+name: "Analyze TTC report"
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: ttc-analyze-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  analyze:
+    # Only reports, and only comments from people (not this bot)
+    if: >-
+      contains(github.event.issue.labels.*.name, 'ttc-report') &&
+      (github.event_name == 'issues' ||
+       github.event.comment.user.type != 'Bot')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Save the text with the attachment links
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const text = context.eventName === 'issue_comment'
+              ? context.payload.comment.body : context.payload.issue.body;
+            fs.writeFileSync('body.txt', text || '');
+      - name: Analyze
+        run: python3 scripts/ttc_issue_bot.py body.txt comment.md
+      - name: Comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            if (!fs.existsSync('comment.md')) {
+              core.info('No log attachment found');
+              return;
+            }
+            await github.rest.issues.createComment({
+              owner: context.repo.owner, repo: context.repo.repo,
+              issue_number: context.payload.issue.number,
+              body: fs.readFileSync('comment.md', 'utf8')});
