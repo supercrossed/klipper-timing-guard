@@ -251,6 +251,7 @@ steppersync_setup_movequeue(struct steppersync *ss, struct serialqueue *sq
 
     ss->sq = sq;
     ss->cq = serialqueue_alloc_commandqueue();
+    serialqueue_commandqueue_set_timed(ss->cq, 1);
 
     ss->move_clocks = malloc(sizeof(*ss->move_clocks)*move_num);
     memset(ss->move_clocks, 0, sizeof(*ss->move_clocks)*move_num);

@@ -818,6 +818,20 @@ class MCUConnectHelper:
         return self._clocksync
     def get_serialport(self):
         return self._serialport, self._baud
+    def get_link_info(self):
+        # Describe the host<->mcu link (used by timing_guard)
+        port = str(self._serialport)
+        if self._canbus_iface is not None:
+            kind = "can"
+        elif (port.startswith("/dev/rpmsg_")
+              or port.startswith("/tmp/klipper_host_")):
+            kind = "local"
+        elif "usb" in port.lower() or "ttyACM" in port:
+            kind = "usb"
+        else:
+            kind = "uart"
+        return {"kind": kind, "interface": self._canbus_iface,
+                "port": port, "baud": self._baud}
     def get_restart_helper(self):
         return self._restart_helper
     def _handle_shutdown(self, params):
@@ -1001,6 +1015,7 @@ class MCUConfigHelper:
         self._name = mcu.get_name()
         # Configuration tracking
         self._config_finalized = False
+        self._move_count = 0
         self._oid_count = 0
         self._config_callbacks = []
         self._post_init_callbacks = []
@@ -1091,6 +1106,7 @@ class MCUConfigHelper:
             cb()
         # Setup steppersync with the move_count returned by get_config
         move_count = config_params['move_count']
+        self._move_count = move_count
         if move_count < self._reserved_move_slots:
             raise error("Too few moves available on MCU '%s'" % (self._name,))
         ss_move_count = move_count - self._reserved_move_slots
@@ -1153,6 +1169,8 @@ class MCUConfigHelper:
         return self._mcu.print_time_to_clock(t) + slot
     def seconds_to_clock(self, time):
         return int(time * self._mcu_freq)
+    def get_move_count(self):
+        return self._move_count
     def request_move_queue_slot(self):
         self._reserved_move_slots += 1
 
@@ -1197,6 +1215,8 @@ class MCU:
         return self._config_helper.get_query_slot(oid)
     def seconds_to_clock(self, time):
         return self._config_helper.seconds_to_clock(time)
+    def get_move_count(self):
+        return self._config_helper.get_move_count()
     # Command Handler helpers
     def min_schedule_time(self):
         return MIN_SCHEDULE_TIME
@@ -1244,6 +1264,19 @@ class MCU:
         offset, freq = self._clocksync.calibrate_clock(print_time, eventtime)
         self._conn_helper.check_timeout(eventtime)
         return offset, freq
+    # Link information wrappers (used by timing_guard)
+    def get_link_info(self):
+        return self._conn_helper.get_link_info()
+    def get_serial_stats(self):
+        # Host-side serial statistics only (cheap; no side effects)
+        res = {}
+        for part in self._serial.stats(0.).split():
+            k, _, v = part.partition('=')
+            try:
+                res[k] = float(v)
+            except ValueError:
+                pass
+        return res
     # Statistics wrappers
     def get_status(self, eventtime=None):
         return self._stats_helper.get_status(eventtime)

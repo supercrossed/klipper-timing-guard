@@ -11,6 +11,11 @@ BGFLUSH_HIGH_TIME = 0.400
 BGFLUSH_SG_LOW_TIME = 0.450
 BGFLUSH_SG_HIGH_TIME = 0.700
 BGFLUSH_EXTRA_TIME = 0.250
+# Bounds for an adjusted step generation lead (see set_step_gen_lead()).
+# The toolhead keeps at most BUFFER_TIME_HIGH (1.0s) of moves queued, so a
+# lead beyond that can not be filled anyway.
+SG_LEAD_MAX = 0.950
+SG_BATCH_MIN = 0.050
 
 MOVE_HISTORY_EXPIRE = 30.
 MIN_KIN_TIME = 0.100
@@ -41,6 +46,10 @@ class PrinterMotionQueuing:
         self.flush_callbacks = []
         # Kinematic step generation scan window time tracking
         self.kin_flush_delay = SDS_CHECK_TIME
+        # Step generation lead: generate steps up to sg_high ahead of the
+        # mcu, in batches once less than sg_low remains
+        self.sg_high = BGFLUSH_SG_HIGH_TIME
+        self.sg_low = BGFLUSH_SG_LOW_TIME
         # MCU tracking
         self.all_mcus = [m for n, m in printer.lookup_objects(module='mcu')]
         self.mcu = self.all_mcus[0]
@@ -122,6 +131,25 @@ class PrinterMotionQueuing:
     # Kinematic step generation scan window time tracking
     def get_kin_flush_delay(self):
         return self.kin_flush_delay
+    def get_step_gen_lead(self):
+        return self.sg_high, self.sg_low
+    def set_step_gen_lead(self, sg_high=None, sg_low=None):
+        # Adjust how far ahead of the mcu steps are generated and sent.
+        # A longer lead gives a slow or busy link more time to deliver
+        # them; a smaller batch (sg_high - sg_low) sends them in smaller
+        # bursts.  None restores the default.
+        if sg_high is None:
+            sg_high = BGFLUSH_SG_HIGH_TIME
+        if sg_low is None:
+            sg_low = sg_high - (BGFLUSH_SG_HIGH_TIME - BGFLUSH_SG_LOW_TIME)
+        sg_high = max(BGFLUSH_SG_HIGH_TIME, min(SG_LEAD_MAX, sg_high))
+        sg_low = max(BGFLUSH_SG_LOW_TIME, min(sg_high - SG_BATCH_MIN, sg_low))
+        if (sg_high, sg_low) != (self.sg_high, self.sg_low):
+            logging.info("motion_queuing: step generation lead %.3f/%.3f"
+                         " -> %.3f/%.3f", self.sg_high, self.sg_low,
+                         sg_high, sg_low)
+        self.sg_high, self.sg_low = sg_high, sg_low
+        return sg_high, sg_low
     def check_step_generation_scan_windows(self):
         ffi_main, ffi_lib = chelper.get_ffi()
         kin_flush_delay = SDS_CHECK_TIME
@@ -196,8 +224,8 @@ class PrinterMotionQueuing:
             aggr_sg_time = self.need_step_gen_time - 2.*self.kin_flush_delay
             if self.last_step_gen_time < aggr_sg_time:
                 # Actively stepping - want more aggressive flushing
-                want_sg_time = est_print_time + BGFLUSH_SG_HIGH_TIME
-                batch_time = BGFLUSH_SG_HIGH_TIME - BGFLUSH_SG_LOW_TIME
+                want_sg_time = est_print_time + self.sg_high
+                batch_time = self.sg_high - self.sg_low
                 next_batch_time = self.last_step_gen_time + batch_time
                 if next_batch_time > est_print_time:
                     # Improve run-to-run reproducibility by batching from last
@@ -220,7 +248,7 @@ class PrinterMotionQueuing:
             # Reschedule timer
             aggr_sg_time = self.need_step_gen_time - 2.*self.kin_flush_delay
             if self.last_step_gen_time < aggr_sg_time:
-                waketime = self.last_step_gen_time - BGFLUSH_SG_LOW_TIME
+                waketime = self.last_step_gen_time - self.sg_low
             else:
                 self.do_kick_flush_timer = True
                 max_flush_time = self.need_flush_time + BGFLUSH_EXTRA_TIME

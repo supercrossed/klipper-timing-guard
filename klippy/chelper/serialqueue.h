@@ -32,6 +32,7 @@ struct serialqueue *serialqueue_alloc(int serial_fd, char serial_fd_type
 void serialqueue_exit(struct serialqueue *sq);
 void serialqueue_free(struct serialqueue *sq);
 struct command_queue *serialqueue_alloc_commandqueue(void);
+void serialqueue_commandqueue_set_timed(struct command_queue *cq, int timed);
 void serialqueue_free_commandqueue(struct command_queue *cq);
 void serialqueue_add_fastreader(struct serialqueue *sq, struct fastreader *fr);
 void serialqueue_rm_fastreader(struct serialqueue *sq, struct fastreader *fr);

@@ -36,6 +36,7 @@ struct message_sub_queue {
 
 struct command_queue {
     struct message_sub_queue ready, upcoming;
+    int timed; // messages carry a hard deadline (stepper movequeue)
 };
 
 struct receiver {
@@ -90,6 +91,12 @@ struct serialqueue {
     struct list_head old_sent;
     // Stats
     uint32_t bytes_write, bytes_read, bytes_retransmit, bytes_invalid;
+    // Timing margin of "timed" messages when they leave the host: the time
+    // between sending and the message's req_clock (its deadline at the
+    // mcu).  A message sent with a negative margin ends in "Timer too
+    // close".  min_slack covers the current and the previous window.
+    double slack_win_start, slack_min_cur, slack_min_prev;
+    uint32_t slack_low_count, slack_late_count;
 };
 
 #define SQPF_SERIAL 0
@@ -109,6 +116,9 @@ struct serialqueue {
 #define MAX_PENDING_BLOCKS 12
 #define MIN_REQTIME_DELTA 0.100
 #define MIN_BACKGROUND_DELTA 0.005
+#define SLACK_WINDOW 1.0
+#define SLACK_LOW 0.050
+#define SLACK_NONE 999.
 #define IDLE_QUERY_TIME 1.0
 
 #define DEBUG_QUEUE_SENT 100
@@ -468,6 +478,29 @@ retransmit_event(struct serialqueue *sq, double eventtime)
     return waketime;
 }
 
+// Record the timing margin of a timed message that is being sent
+static void
+note_slack(struct serialqueue *sq, struct queue_message *qm, double eventtime)
+{
+    if (eventtime - sq->slack_win_start >= SLACK_WINDOW) {
+        sq->slack_min_prev = (eventtime - sq->slack_win_start
+                              >= 2. * SLACK_WINDOW
+                              ? SLACK_NONE : sq->slack_min_cur);
+        sq->slack_min_cur = SLACK_NONE;
+        sq->slack_win_start = eventtime;
+    }
+    if (!sq->ce.est_freq || !qm->req_clock
+        || qm->req_clock >= BACKGROUND_PRIORITY_CLOCK)
+        return;
+    double slack = clock_to_time(&sq->ce, qm->req_clock) - eventtime;
+    if (slack < sq->slack_min_cur)
+        sq->slack_min_cur = slack;
+    if (slack < SLACK_LOW)
+        sq->slack_low_count++;
+    if (slack < 0.)
+        sq->slack_late_count++;
+}
+
 // Construct a block of data to be sent to the serial port
 static int
 build_and_send_command(struct serialqueue *sq, uint8_t *buf, int pending
@@ -494,6 +527,8 @@ build_and_send_command(struct serialqueue *sq, uint8_t *buf, int pending
         list_del(&qm->node);
         if (list_empty(&cq->ready.msg_queue))
             list_del(&cq->ready.node);
+        if (cq->timed)
+            note_slack(sq, qm, eventtime);
         memcpy(&buf[len], qm->msg, qm->len);
         len += qm->len;
         sq->ready_bytes -= qm->len;
@@ -710,6 +745,7 @@ serialqueue_alloc(int serial_fd, char serial_fd_type, int client_id
 {
     struct serialqueue *sq = malloc(sizeof(*sq));
     memset(sq, 0, sizeof(*sq));
+    sq->slack_min_cur = sq->slack_min_prev = SLACK_NONE;
     sq->serial_fd = serial_fd;
     sq->serial_fd_type = serial_fd_type;
     sq->client_id = client_id;
@@ -842,6 +878,15 @@ serialqueue_alloc_commandqueue(void)
     list_init(&cq->ready.msg_queue);
     list_init(&cq->upcoming.msg_queue);
     return cq;
+}
+
+// Mark a command queue as carrying messages with hard deadlines (their
+// req_clock), so that their timing margin is tracked in the stats
+void __visible
+serialqueue_commandqueue_set_timed(struct command_queue *cq, int timed)
+{
+    if (cq)
+        cq->timed = timed;
 }
 
 // Free a 'struct command_queue'
@@ -1036,18 +1081,25 @@ serialqueue_get_stats(struct serialqueue *sq, char *buf, int len)
     memcpy(&stats, sq, sizeof(stats));
     pthread_mutex_unlock(&sq->transmit_requests.lock);
     pthread_mutex_unlock(&sq->lock);
+    double min_slack = stats.slack_min_cur;
+    if (stats.slack_min_prev < min_slack)
+        min_slack = stats.slack_min_prev;
+    if (get_monotonic() - stats.slack_win_start >= 2. * SLACK_WINDOW)
+        min_slack = SLACK_NONE; // nothing timed was sent recently
 
     snprintf(buf, len, "bytes_write=%u bytes_read=%u"
              " bytes_retransmit=%u bytes_invalid=%u"
              " send_seq=%u receive_seq=%u retransmit_seq=%u"
              " srtt=%.3f rttvar=%.3f rto=%.3f"
              " ready_bytes=%u upcoming_bytes=%u"
+             " min_slack=%.3f slack_low=%u slack_late=%u"
              , stats.bytes_write, stats.bytes_read
              , stats.bytes_retransmit, stats.bytes_invalid
              , (int)stats.send_seq, (int)stats.receive_seq
              , (int)stats.retransmit_seq
              , stats.srtt, stats.rttvar, stats.rto
-             , stats.ready_bytes, stats.transmit_requests.upcoming_bytes);
+             , stats.ready_bytes, stats.transmit_requests.upcoming_bytes
+             , min_slack, stats.slack_low_count, stats.slack_late_count);
 }
 
 // Extract old messages stored in the debug queues
