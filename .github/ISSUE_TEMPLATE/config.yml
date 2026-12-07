@@ -1,11 +1,8 @@
-blank_issues_enabled: false
+blank_issues_enabled: true
 contact_links:
-  - name: Contact Directions
-    url: https://www.klipper3d.org/Contact.html
-    about: Have a question? Need help? Start here.
-  - name: Klipper Forum
+  - name: Klipper Forum (general Klipper help)
     url: https://community.klipper3d.org/
-    about: Klipper community Discourse server.
-  - name: Klipper Chat
+    about: Questions about Klipper itself that are not a "Timer too close" report.
+  - name: Klipper Discord
     url: https://discord.klipper3d.org/
-    about: Klipper community Discord chat server.
+    about: Klipper community chat.

@@ -1,0 +1,92 @@
+name: '"Timer too close" / MCU timing report'
+description: Upload a klippy.log with a "Timer too close" (or similar timing) shutdown so it can be analyzed.
+title: "[TTC] <printer> - <when it happened>"
+labels: ["ttc-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sending a log. "Timer too close" means a command reached a
+        micro-controller after the moment it had to run. The causes differ a
+        lot (an overloaded link, a stalled host, link errors, an overloaded
+        MCU), and the klippy.log usually shows which one.
+
+        **What we need most:** the full `klippy.log` from the session that
+        crashed, uploaded right after the shutdown and before restarting more
+        than once (Klipper keeps the recent history in it). In Mainsail or
+        Fluidd: *Machine* → *Logs* → `klippy.log`, or `~/printer_data/logs/klippy.log`.
+
+        Logs are often larger than GitHub's limit: **zip or gzip it first**
+        (`gzip -k klippy.log`), then drag the `.zip`/`.gz` into the field below.
+
+        The log contains your printer configuration. Remove anything private
+        (API keys, tokens, Wi-Fi details) if you added such things to it.
+  - type: textarea
+    id: log
+    attributes:
+      label: 'klippy.log (zipped or gzipped)'
+      description: 'Drag and drop the file here. One shutdown per report is easiest.'
+      placeholder: 'Drop klippy.log.gz / klippy.zip here'
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: 'The error message'
+      description: 'Exactly as shown, e.g. `MCU ''mcu'' shutdown: Timer too close`.'
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: when
+    attributes:
+      label: 'When did it happen?'
+      multiple: true
+      options:
+        - During a print
+        - Bed mesh / probing
+        - Homing
+        - Start of print (heating, purge, macros)
+        - Fast travel or a speed test
+        - MMU / filament change
+        - Idle
+        - Other (describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: 'Hardware and connections'
+      description: 'Host computer, every MCU, and how each one is connected.'
+      value: |
+        Host (e.g. Raspberry Pi 5, CB1, PC):
+        Mainboard MCU and connection (USB / CAN / UART / USB-CAN bridge):
+        CAN adapter, if any (e.g. U2C, UTOC, MCP2515 HAT, bridge mode) and bitrate:
+        Toolhead / other MCUs and their connections:
+        Stepper drivers, microsteps, max_velocity / max_accel:
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 'Klipper version / fork'
+      description: 'From the top of klippy.log (`Git version`), e.g. v0.14.0-8-gf7e0207c, Kalico, this fork.'
+  - type: textarea
+    id: plugins
+    attributes:
+      label: 'Add-ons and plugins'
+      description: 'Anything that adds motion or traffic, e.g. phase correction, Happy Hare, input shaper changes, accelerometer streaming, LED effects.'
+  - type: textarea
+    id: details
+    attributes:
+      label: 'How often, and what changed recently?'
+      description: 'Every print / sometimes / once; after an update, new hardware, new slicer settings, higher speeds?'
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 'Checks'
+      options:
+        - label: The log is from the session that crashed (not a fresh restart afterwards).
+          required: true
+        - label: I removed private details (API keys, tokens) from the log if there were any.
+          required: true
